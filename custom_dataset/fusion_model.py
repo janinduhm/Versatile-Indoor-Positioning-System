@@ -101,6 +101,13 @@ def cross_validate_ann(X, y, hidden_layers, epochs=150, batch_size=8,
                         feature_names=None, n_augment=0):
     import tensorflow as tf
     tf.get_logger().setLevel("ERROR")
+    # A fixed seed alone doesn't make TF's CPU backend bit-reproducible --
+    # multi-threaded op scheduling can still vary floating-point summation
+    # order between identical runs (confirmed: the same config gave wildly
+    # different results across runs without this). Forcing single-threaded
+    # execution removes most of that variance.
+    tf.config.threading.set_intra_op_parallelism_threads(1)
+    tf.config.threading.set_inter_op_parallelism_threads(1)
     tf.random.set_seed(SEED)
 
     kf = KFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)

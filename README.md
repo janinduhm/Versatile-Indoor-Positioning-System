@@ -159,7 +159,7 @@ session, not just the 3 with real accelerometer readings):
 | Model | Best config | Mean error (cm) | Std (cm) | Accuracy (≤100cm) |
 |---|---|---|---|---|
 | KNN | k=5 | **72.77** | 5.92 | **78.7%** |
-| ANN | 14 hidden units | 81.75 | 1.40 | 72.4% |
+| ANN | 14 hidden units | 80.87 | 2.92 | 74.7% |
 
 **Room B, controlled comparison** (102-row accelerometer subset, same
 rows for both feature sets):
@@ -168,8 +168,8 @@ rows for both feature sets):
 |---|---|---|---|---|---|---|
 | KNN | RSSI-only | none | k=5 | 97.69 | 16.47 | 57.8% |
 | KNN | fusion | none | k=5 | **87.06** | 17.12 | **65.7%** |
-| ANN | RSSI-only | none | 3 units | 102.25 | 12.26 | 56.9% |
-| ANN | fusion | none | 2 units | 117.97 | 16.23 | 41.2% |
+| ANN | RSSI-only | none | 2 units | 105.04 | 8.82 | 52.0% |
+| ANN | fusion | none | 2 units | 108.52 | 17.41 | 52.0% |
 
 **Room A** (82 rows, a different, larger room):
 
@@ -177,8 +177,8 @@ rows for both feature sets):
 |---|---|---|---|---|---|---|
 | KNN | RSSI-only | none | k=5 | 145.88 | 4.92 | 39.0% |
 | KNN | fusion | none | k=5 | **80.10** | 12.89 | **74.4%** |
-| ANN | RSSI-only | none | 3 units | 157.30 | 7.08 | 25.6% |
-| ANN | fusion | none | 2 units | 114.62 | 26.00 | 50.0% |
+| ANN | RSSI-only | none | 3 units | 159.01 | 5.28 | 30.5% |
+| ANN | fusion | none | 1 unit | 146.69 | 32.83 | 34.1% |
 
 Fusion clearly helps in both rooms (Room B: KNN accuracy 57.8%→65.7%;
 Room A: 39.0%→74.4%), confirming the original proposal's central
@@ -204,30 +204,43 @@ extend or stabilize the dataset were evaluated rather than assumed:
   | Room | Model | Features | No augmentation | With augmentation (4x) |
   |---|---|---|---|---|
   | B | KNN | fusion | 87.06 cm | 93.10 cm |
-  | B | ANN | fusion | 117.97 cm | **109.14 cm** |
+  | B | ANN | fusion | 108.52 cm | **108.07 cm** |
   | A | KNN | fusion | 80.10 cm | 79.76 cm |
-  | A | ANN | fusion | 114.62 cm | 128.28 cm |
+  | A | ANN | fusion | 146.69 cm | **113.96 cm** |
 
-  In Room B, augmentation consistently **helps the ANN, not KNN**: KNN
-  has no training phase that compresses anything — every individual
-  training point, including every noisy synthetic copy, sits directly in
-  the pool of candidates it searches at prediction time, so noisy copies
-  directly compete as (slightly wrong) candidate answers. The ANN trains
-  on the *aggregate* gradient signal across many examples, where random
-  noise on different copies tends to cancel out and helps it find a more
-  robust pattern instead of overfitting to single examples.
+  In Room B, augmentation consistently **helps the ANN, not KNN** (though
+  in Room B's case the effect is now small, ~0.5cm, after a determinism
+  fix described below removed most of the run-to-run noise that earlier
+  made it look larger): KNN has no training phase that compresses
+  anything — every individual training point, including every noisy
+  synthetic copy, sits directly in the pool of candidates it searches at
+  prediction time, so noisy copies directly compete as (slightly wrong)
+  candidate answers. The ANN trains on the *aggregate* gradient signal
+  across many examples, where random noise on different copies tends to
+  cancel out and helps it find a more robust pattern instead of
+  overfitting to single examples. Room A's ANN shows the same direction
+  (146.69→113.96cm) and more strongly, though its specific numbers are
+  the least trustworthy in this whole project — see below.
 
-  Room A's fusion ANN doesn't follow that pattern cleanly, and re-running
-  it identically twice gave meaningfully different numbers each time
-  (one run: 128.83→84.07cm; the next, otherwise-identical run:
-  114.62→128.28cm). That's not a bug — TensorFlow's CPU backend
-  (oneDNN) is documented as not bit-reproducible even with a fixed seed,
-  since floating-point summation order can vary between runs, and that
-  variance is largest for the smallest networks (Room A's fusion ANN is
-  only 1-2 neurons). Treat any single run's exact number for this
-  specific config as noisy; the more reliable takeaway is the one that
-  *does* replicate: KNN+fusion is the consistently strongest result in
-  both rooms regardless of augmentation.
+  **A genuine training-stability finding, not just a tooling footnote:**
+  re-running Room A's fusion ANN config identically gave meaningfully
+  different results across three separate runs (128.83, 114.62, then
+  146.69cm for the same no-augmentation case). The first fix tried —
+  TensorFlow's CPU backend (oneDNN) isn't bit-reproducible even with a
+  fixed seed, since multi-threaded floating-point summation order can
+  vary between runs — only partially helped. Forcing single-threaded
+  execution (`tf.config.threading.set_*_op_parallelism_threads(1)`)
+  reduced the swings substantially for Room B's larger ANN configs
+  (e.g. augmented fusion: 109.14→108.07cm across two runs, a ~1cm
+  difference) but **not** for Room A's smallest network (1-2 neurons,
+  66 training rows per fold) — variance there stayed large even after
+  the fix. That's a real result in itself: training stability for a
+  network this tiny depends on how much data it sees, not just on
+  removing nondeterminism from the tooling. Treat Room A's specific ANN
+  numbers as illustrative, not precise; the reliable takeaway is the one
+  that holds across every run regardless: **KNN+fusion is the
+  consistently strongest result in both rooms**, with or without
+  augmentation.
 
 - **Path-loss modeling (tried, not used)**: fitting a log-distance path
   loss model (`RSSI = A - 10*n*log10(d)`) to estimate each AP's effective
@@ -257,6 +270,10 @@ extend or stabilize the dataset were evaluated rather than assumed:
   across both rooms.
 - The ANN's small hidden-layer sizes are dictated by how little data
   there is, not chosen freely.
+- Room A's smallest ANN configs show real run-to-run training variance
+  even after fixing TensorFlow's threading-related nondeterminism — its
+  specific reported numbers are illustrative, not precise (see "Growing
+  the dataset" below).
 - One AP's exact position in Room A (WAP2) is shown on the sketch per
   the original hand-drawn diagram, but its RSSI-distance correlation was
   weak, so treat that specific placement as uncertain.
