@@ -146,41 +146,48 @@ flowchart LR
 
 ## Results
 
+"Accuracy" below means **% of predictions within 100cm of the true
+position** — chosen over a looser threshold (e.g. 150cm) because it
+discriminates between configs far more clearly (e.g. Room A: RSSI-only
+39% vs. fusion 74%, at 150cm that gap shrinks to 61% vs. 92%) and 1 meter
+is a practically meaningful bar for indoor positioning generally.
+
 **Room B, full RSSI-only baseline** (352 rows — all 6 sessions; an
 RSSI-only model doesn't need accelerometer data, so it can use every
 session, not just the 3 with real accelerometer readings):
 
-| Model | Best config | Mean error (cm) | Std (cm) |
-|---|---|---|---|
-| KNN | k=5 | **72.77** | 5.92 |
-| ANN | 14 hidden units | 82.29 | 2.80 |
+| Model | Best config | Mean error (cm) | Std (cm) | Accuracy (≤100cm) |
+|---|---|---|---|---|
+| KNN | k=5 | **72.77** | 5.92 | **78.7%** |
+| ANN | 14 hidden units | 81.75 | 1.40 | 72.4% |
 
 **Room B, controlled comparison** (102-row accelerometer subset, same
 rows for both feature sets):
 
-| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) |
-|---|---|---|---|---|---|
-| KNN | RSSI-only | none | k=5 | 97.69 | 16.47 |
-| KNN | fusion | none | k=5 | **87.06** | 17.12 |
-| ANN | RSSI-only | none | 2 units | 106.91 | 20.38 |
-| ANN | fusion | none | 2 units | 112.86 | 25.93 |
+| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) | Accuracy (≤100cm) |
+|---|---|---|---|---|---|---|
+| KNN | RSSI-only | none | k=5 | 97.69 | 16.47 | 57.8% |
+| KNN | fusion | none | k=5 | **87.06** | 17.12 | **65.7%** |
+| ANN | RSSI-only | none | 3 units | 102.25 | 12.26 | 56.9% |
+| ANN | fusion | none | 2 units | 117.97 | 16.23 | 41.2% |
 
 **Room A** (82 rows, a different, larger room):
 
-| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) |
-|---|---|---|---|---|---|
-| KNN | RSSI-only | none | k=5 | 145.88 | 4.92 |
-| KNN | fusion | none | k=5 | **80.10** | 12.89 |
-| ANN | RSSI-only | none | 3 units | 159.34 | 8.79 |
-| ANN | fusion | none | 2 units | 128.83 | 16.85 |
+| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) | Accuracy (≤100cm) |
+|---|---|---|---|---|---|---|
+| KNN | RSSI-only | none | k=5 | 145.88 | 4.92 | 39.0% |
+| KNN | fusion | none | k=5 | **80.10** | 12.89 | **74.4%** |
+| ANN | RSSI-only | none | 3 units | 157.30 | 7.08 | 25.6% |
+| ANN | fusion | none | 2 units | 114.62 | 26.00 | 50.0% |
 
-Fusion clearly helps in both rooms (Room B: -10% for KNN on the matched
-102-row subset; Room A: -45% for KNN), confirming the original proposal's
-central hypothesis. One honest, non-obvious result worth stating plainly:
-**Room B's full 352-row RSSI-only baseline (72.77cm) actually beats every
-fusion result on the smaller 102-row subset (87.06cm).** With this little
-data, having *more* same-type data outperformed adding a second sensor
-modality on less data — a genuinely useful, if humbling, finding.
+Fusion clearly helps in both rooms (Room B: KNN accuracy 57.8%→65.7%;
+Room A: 39.0%→74.4%), confirming the original proposal's central
+hypothesis. One honest, non-obvious result worth stating plainly:
+**Room B's full 352-row RSSI-only baseline (72.77cm, 78.7% accuracy)
+actually beats every fusion result on the smaller 102-row subset
+(87.06cm, 65.7% accuracy).** With this little data, having *more*
+same-type data outperformed adding a second sensor modality on less
+data — a genuinely useful, if humbling, finding.
 
 ## Growing the dataset
 
@@ -197,19 +204,30 @@ extend or stabilize the dataset were evaluated rather than assumed:
   | Room | Model | Features | No augmentation | With augmentation (4x) |
   |---|---|---|---|---|
   | B | KNN | fusion | 87.06 cm | 93.10 cm |
-  | B | ANN | fusion | 112.86 cm | **102.40 cm** |
+  | B | ANN | fusion | 117.97 cm | **109.14 cm** |
   | A | KNN | fusion | 80.10 cm | 79.76 cm |
-  | A | ANN | fusion | 128.83 cm | **84.07 cm** |
+  | A | ANN | fusion | 114.62 cm | 128.28 cm |
 
-  Consistent pattern in both rooms: augmentation **helps the ANN, not
-  KNN** (in Room A's case, dramatically — 128.83→84.07cm, nearly matching
-  KNN). KNN has no training phase that compresses anything — every
-  individual training point, including every noisy synthetic copy, sits
-  directly in the pool of candidates it searches at prediction time, so
-  noisy copies directly compete as (slightly wrong) candidate answers.
-  The ANN trains on the *aggregate* gradient signal across many examples,
-  where random noise on different copies tends to cancel out and helps it
-  find a more robust pattern instead of overfitting to single examples.
+  In Room B, augmentation consistently **helps the ANN, not KNN**: KNN
+  has no training phase that compresses anything — every individual
+  training point, including every noisy synthetic copy, sits directly in
+  the pool of candidates it searches at prediction time, so noisy copies
+  directly compete as (slightly wrong) candidate answers. The ANN trains
+  on the *aggregate* gradient signal across many examples, where random
+  noise on different copies tends to cancel out and helps it find a more
+  robust pattern instead of overfitting to single examples.
+
+  Room A's fusion ANN doesn't follow that pattern cleanly, and re-running
+  it identically twice gave meaningfully different numbers each time
+  (one run: 128.83→84.07cm; the next, otherwise-identical run:
+  114.62→128.28cm). That's not a bug — TensorFlow's CPU backend
+  (oneDNN) is documented as not bit-reproducible even with a fixed seed,
+  since floating-point summation order can vary between runs, and that
+  variance is largest for the smallest networks (Room A's fusion ANN is
+  only 1-2 neurons). Treat any single run's exact number for this
+  specific config as noisy; the more reliable takeaway is the one that
+  *does* replicate: KNN+fusion is the consistently strongest result in
+  both rooms regardless of augmentation.
 
 - **Path-loss modeling (tried, not used)**: fitting a log-distance path
   loss model (`RSSI = A - 10*n*log10(d)`) to estimate each AP's effective

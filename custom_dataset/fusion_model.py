@@ -75,9 +75,14 @@ def mean_position_error(y_true, y_pred):
     return float(np.mean(np.sqrt(np.sum((y_true - y_pred) ** 2, axis=1))))
 
 
+def per_sample_errors(y_true, y_pred):
+    return np.sqrt(np.sum((y_true - y_pred) ** 2, axis=1))
+
+
 def cross_validate_knn(X, y, k, feature_names=None, n_augment=0):
     kf = KFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)
     errors = []
+    all_sample_errors = []
     for train_idx, test_idx in kf.split(X):
         X_train_raw, y_train_raw = augment_training_data(
             X[train_idx], y[train_idx], feature_names, n_augment)
@@ -86,8 +91,10 @@ def cross_validate_knn(X, y, k, feature_names=None, n_augment=0):
         model = KNeighborsRegressor(n_neighbors=k)
         model.fit(X_train, y_train_raw)
         pred = model.predict(X_test)
-        errors.append(mean_position_error(y[test_idx], pred))
-    return float(np.mean(errors)), float(np.std(errors))
+        sample_errs = per_sample_errors(y[test_idx], pred)
+        errors.append(float(np.mean(sample_errs)))
+        all_sample_errors.append(sample_errs)
+    return float(np.mean(errors)), float(np.std(errors)), np.concatenate(all_sample_errors)
 
 
 def cross_validate_ann(X, y, hidden_layers, epochs=150, batch_size=8,
@@ -98,6 +105,7 @@ def cross_validate_ann(X, y, hidden_layers, epochs=150, batch_size=8,
 
     kf = KFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)
     errors = []
+    all_sample_errors = []
     for train_idx, test_idx in kf.split(X):
         X_train_raw, y_train_raw = augment_training_data(
             X[train_idx], y[train_idx], feature_names, n_augment)
@@ -115,19 +123,21 @@ def cross_validate_ann(X, y, hidden_layers, epochs=150, batch_size=8,
         model.fit(X_train, y_train, epochs=epochs, batch_size=batch_size, verbose=0)
 
         pred = sy.inverse_transform(model.predict(X_test, verbose=0))
-        errors.append(mean_position_error(y[test_idx], pred))
-    return float(np.mean(errors)), float(np.std(errors))
+        sample_errs = per_sample_errors(y[test_idx], pred)
+        errors.append(float(np.mean(sample_errs)))
+        all_sample_errors.append(sample_errs)
+    return float(np.mean(errors)), float(np.std(errors)), np.concatenate(all_sample_errors)
 
 
 def run_combo(dataset_key, feature_name, features, X, y, augment_label, n_augment, results):
     print(f"\n=== KNN, dataset={dataset_key}, features={feature_name}, {augment_label} ===")
     best_knn = None
     for k in (1, 3, 5):
-        mean_err, std_err = cross_validate_knn(X, y, k, features, n_augment)
+        mean_err, std_err, sample_errs = cross_validate_knn(X, y, k, features, n_augment)
         print(f"  k={k}: mean error = {mean_err:.2f} +/- {std_err:.2f} cm")
         if best_knn is None or mean_err < best_knn[1]:
-            best_knn = (k, mean_err, std_err)
-    results.append(("KNN", dataset_key, feature_name, augment_label, f"k={best_knn[0]}", best_knn[1], best_knn[2]))
+            best_knn = (k, mean_err, std_err, sample_errs)
+    results.append(("KNN", dataset_key, feature_name, augment_label, f"k={best_knn[0]}", best_knn[1], best_knn[2], best_knn[3]))
 
     print(f"\n=== ANN, dataset={dataset_key}, features={feature_name}, {augment_label} ===")
     if dataset_key == "full_rssi":
@@ -136,13 +146,13 @@ def run_combo(dataset_key, feature_name, features, X, y, augment_label, n_augmen
         epochs, batch_size = (150, 8) if n_augment == 0 else (80, 16)
     best_ann = None
     for hidden_units in ANN_CANDIDATES[(dataset_key, feature_name)]:
-        mean_err, std_err = cross_validate_ann(
+        mean_err, std_err, sample_errs = cross_validate_ann(
             X, y, (hidden_units,), epochs=epochs, batch_size=batch_size,
             feature_names=features, n_augment=n_augment)
         print(f"  hidden_units={hidden_units}: mean error = {mean_err:.2f} +/- {std_err:.2f} cm")
         if best_ann is None or mean_err < best_ann[1]:
-            best_ann = (str(hidden_units), mean_err, std_err)
-    results.append(("ANN", dataset_key, feature_name, augment_label, f"layers={best_ann[0]}", best_ann[1], best_ann[2]))
+            best_ann = (str(hidden_units), mean_err, std_err, sample_errs)
+    results.append(("ANN", dataset_key, feature_name, augment_label, f"layers={best_ann[0]}", best_ann[1], best_ann[2], best_ann[3]))
 
 
 def main():
@@ -162,12 +172,23 @@ def main():
             X = fusion_df[features].values
             run_combo("fusion_subset", feature_name, features, X, y_sub, augment_label, n_augment, results)
 
+    # Pool every best-config's per-sample errors to look at the overall
+    # distribution before picking a threshold for "% within X cm".
+    pooled = np.concatenate([r[7] for r in results])
+    print("\n" + "=" * 100)
+    print("POOLED PER-SAMPLE ERROR DISTRIBUTION (all best configs, all folds)")
+    print("=" * 100)
+    for p in (10, 25, 50, 75, 90):
+        print(f"  {p}th percentile: {np.percentile(pooled, p):.1f} cm")
+
     print("\n" + "=" * 100)
     print("SUMMARY -- Room B (best config per dataset/model/feature-set, 5-fold CV)")
     print("=" * 100)
-    print(f"{'Model':<6} {'Dataset':<14} {'Features':<10} {'Augmentation':<24} {'Best config':<14} {'Mean error (cm)':<18} {'Std (cm)'}")
-    for model_name, dataset_key, feature_name, augment_label, config, mean_err, std_err in results:
-        print(f"{model_name:<6} {dataset_key:<14} {feature_name:<10} {augment_label:<24} {config:<14} {mean_err:<18.2f} {std_err:.2f}")
+    print(f"{'Model':<6} {'Dataset':<14} {'Features':<10} {'Augmentation':<24} {'Best config':<14} {'Mean error (cm)':<18} {'Std (cm)':<10} {'%<=100cm':<10} {'%<=150cm'}")
+    for model_name, dataset_key, feature_name, augment_label, config, mean_err, std_err, sample_errs in results:
+        pct_100 = float(np.mean(sample_errs <= 100)) * 100
+        pct_150 = float(np.mean(sample_errs <= 150)) * 100
+        print(f"{model_name:<6} {dataset_key:<14} {feature_name:<10} {augment_label:<24} {config:<14} {mean_err:<18.2f} {std_err:<10.2f} {pct_100:<10.1f} {pct_150:.1f}")
 
 
 if __name__ == "__main__":
