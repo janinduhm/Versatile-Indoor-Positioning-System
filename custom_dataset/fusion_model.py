@@ -24,8 +24,8 @@ from sklearn.preprocessing import StandardScaler
 N_FOLDS = 5
 SEED = 0
 
-RSSI_FEATURES = ["w1", "w2", "w3"]
-FUSION_FEATURES = ["w1", "w2", "w3", "dx_est", "dy_est", "prev_x", "prev_y"]
+RSSI_FEATURES = ["wap1", "wap2", "wap3"]
+FUSION_FEATURES = ["wap1", "wap2", "wap3", "dx_est", "dy_est", "prev_x", "prev_y"]
 
 # N_h = N_s / (alpha * (N_i + N_o)), alpha in {4, 6, 8} -- a data-driven
 # range rather than an arbitrary architecture guess. N_s is each dataset's
@@ -62,7 +62,7 @@ def augment_training_data(X_train, y_train, feature_names, n_augment, seed=0):
     for _ in range(n_augment):
         noisy = X_train.copy()
         for i, name in enumerate(feature_names):
-            if name in ("w1", "w2", "w3"):
+            if name in ("wap1", "wap2", "wap3"):
                 noisy[:, i] += rng.normal(0, RSSI_NOISE_STD, size=noisy.shape[0])
             elif name in ("dx_est", "dy_est"):
                 noisy[:, i] += rng.normal(0, ACCEL_DERIVED_NOISE_STD, size=noisy.shape[0])

@@ -9,10 +9,8 @@ real accelerometer readings:
 
   FYP/code/New folder/fcode/new data set.xlsx -> Sheet1 (2) (83 readings)
 
-Access points: a home router ("Wi-Fi router (Dialog)") and two phone
-hotspots ("Wi-Fi Hotspot 1", "Wi-Fi Hotspot 2 (P9)") -- a different
-router/hotspot setup from Room B's (confirmed by the router being a
-different ISP brand: Dialog here vs. SLT in Room B).
+Three access points: a home router and two phone hotspots (WAP1/WAP2/WAP3
+on the room sketch) -- a different physical setup from Room B's three.
 """
 import pandas as pd
 from consolidate_data import parse_position, add_dead_reckoning_features, _valid_rows
@@ -24,7 +22,7 @@ SHEET = "Sheet1 (2)"
 def load_session():
     df = pd.read_excel(PATH, sheet_name=SHEET, header=1)
     cols = list(df.columns)
-    pos_col, w1_col, w2_col, w3_col = cols[1], cols[2], cols[3], cols[4]
+    pos_col, wap1_col, wap2_col, wap3_col = cols[1], cols[2], cols[3], cols[4]
     ax_col, ay_col, time_col = cols[5], cols[6], cols[8]
 
     rows = []
@@ -33,7 +31,7 @@ def load_session():
         dt = float(r[time_col]) if not pd.isna(r[time_col]) else 2.7
         rows.append({
             "x": x, "y": y,
-            "w1": float(r[w1_col]), "w2": float(r[w2_col]), "w3": float(r[w3_col]),
+            "wap1": float(r[wap1_col]), "wap2": float(r[wap2_col]), "wap3": float(r[wap3_col]),
             "ax": float(r[ax_col]), "ay": float(r[ay_col]),
             "dt": dt,
         })

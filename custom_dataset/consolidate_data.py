@@ -92,18 +92,18 @@ def _valid_rows(df):
 def load_rssi_only(session):
     df = pd.read_excel(session["path"], sheet_name=session["sheet"], header=1)
     cols = list(df.columns)
-    pos_col, w1_col, w2_col, w3_col = cols[1], cols[2], cols[3], cols[4]
+    pos_col, wap1_col, wap2_col, wap3_col = cols[1], cols[2], cols[3], cols[4]
     rows = []
     for r in _valid_rows(df):
         x, y = parse_position(r[pos_col])
-        rows.append({"w1": float(r[w1_col]), "w2": float(r[w2_col]), "w3": float(r[w3_col]), "x": x, "y": y})
+        rows.append({"wap1": float(r[wap1_col]), "wap2": float(r[wap2_col]), "wap3": float(r[wap3_col]), "x": x, "y": y})
     return pd.DataFrame(rows)
 
 
 def load_accel_session(session):
     df = pd.read_excel(session["path"], sheet_name=session["sheet"], header=1)
     cols = list(df.columns)
-    pos_col, w1_col, w2_col, w3_col = cols[1], cols[2], cols[3], cols[4]
+    pos_col, wap1_col, wap2_col, wap3_col = cols[1], cols[2], cols[3], cols[4]
     ax_col, ay_col = cols[5], cols[6]
     time_col = cols[session["time_col_idx"]] if session.get("has_time") else None
     rows = []
@@ -112,7 +112,7 @@ def load_accel_session(session):
         dt = float(r[time_col]) if time_col is not None and not pd.isna(r[time_col]) else DEFAULT_DT
         rows.append({
             "x": x, "y": y,
-            "w1": float(r[w1_col]), "w2": float(r[w2_col]), "w3": float(r[w3_col]),
+            "wap1": float(r[wap1_col]), "wap2": float(r[wap2_col]), "wap3": float(r[wap3_col]),
             "ax": float(r[ax_col]), "ay": float(r[ay_col]),
             "dt": dt,
         })
@@ -131,7 +131,7 @@ def add_dead_reckoning_features(df):
             dx_est = 0.5 * row["ax"] * row["dt"] ** 2
             dy_est = 0.5 * row["ay"] * row["dt"] ** 2
             out.append({
-                "w1": row["w1"], "w2": row["w2"], "w3": row["w3"],
+                "wap1": row["wap1"], "wap2": row["wap2"], "wap3": row["wap3"],
                 "dx_est": dx_est, "dy_est": dy_est,
                 "prev_x": prev["x"], "prev_y": prev["y"],
                 "x": row["x"], "y": row["y"],

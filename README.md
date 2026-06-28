@@ -26,26 +26,26 @@ fusion the original proposal asked for was never actually built.
 ## Data: two real rooms, one set of three devices
 
 All data is real WiFi RSSI + accelerometer readings taken at home, across
-two physically distinct rooms, both using the **same three physical
-access points** (one home router + two phone hotspots) — some sessions
-just labeled the columns generically (`AP1/AP2/AP3`) instead of by device
-name. That shared device naming across sessions initially looked like it
-meant "same room," which turned out to be wrong — working out the actual
-room boundaries required cross-checking the recorded position ranges
-against hand-drawn room diagrams found in old project photos, and
-verifying AP placement by correlating each one's signal strength against
-distance to its hypothesized corner (closer should mean a stronger,
-less-negative RSSI):
+two physically distinct rooms, each with its own three physical access
+points (WAP1/WAP2/WAP3 — one home router + two phone hotspots per room).
+Some sessions labeled the RSSI columns generically (`AP1/AP2/AP3`) and
+others by device name; that naming similarity across sessions initially
+looked like it meant "same room" in one case, which turned out to be
+wrong — working out the actual room boundaries required cross-checking
+the recorded position ranges against hand-drawn room diagrams found in
+old project photos, and verifying AP placement by correlating each one's
+signal strength against distance to its hypothesized corner (closer
+should mean a stronger, less-negative RSSI):
 
 | AP (hypothesized position) | Correlation with distance |
 |---|---|
-| Room A: Dialog router (top-right corner) | -0.62 |
-| Room A: Huawei/P9 hotspot (top-left corner) | -0.54 |
-| Room B: Wi-Fi router (right edge) | -0.62 to -0.64 (consistent across all 3 sessions) |
+| Room A: WAP1 (top-right corner) | -0.62 |
+| Room A: WAP3 (top-left corner) | -0.54 |
+| Room B: WAP1 (right edge) | -0.62 to -0.64 (consistent across all 3 sessions) |
 
-(One AP per room — Room A's "Android" hotspot — didn't correlate cleanly
-with either remaining corner; its exact placement is shown on the sketch
-below but treated as less certain.)
+(One AP per room — Room A's WAP2 — didn't correlate cleanly with either
+remaining corner; its exact placement is shown on the sketch below but
+treated as less certain.)
 
 Two real data-quality bugs were also found and fixed in the raw
 spreadsheets while consolidating this: positions with a missing
@@ -60,8 +60,9 @@ anchor):
 
 ![Room A sketch](docs/room_a_sketch.png)
 
-**Room B** — 456×382cm, six sessions sharing the same 3 APs (352 total
-readings; 102 of them, across 3 sessions, have real accelerometer data):
+**Room B** — 456×382cm, six sessions sharing the same WAP1/WAP2/WAP3
+(352 total readings; 102 of them, across 3 sessions, have real
+accelerometer data):
 
 ![Room B sketch](docs/room_b_sketch.png)
 
@@ -88,7 +89,7 @@ requires anchoring it to a known starting point:
   "previous position" back into the network alongside WiFi and motion
   sensor inputs.
 
-Final fusion feature set: `w1, w2, w3` (WiFi RSSI) + `dx_est, dy_est`
+Final fusion feature set: `wap1, wap2, wap3` (WiFi RSSI) + `dx_est, dy_est`
 (accelerometer-derived relative motion) + `prev_x, prev_y` (previous
 position) → predict `x, y`.
 
@@ -101,7 +102,7 @@ was too small to mean anything), comparing **RSSI-only** against the
 
 ```mermaid
 flowchart TD
-    Q["Query fingerprint\nw1, w2, w3, dx_est, dy_est, prev_x, prev_y"]
+    Q["Query fingerprint\nwap1, wap2, wap3, dx_est, dy_est, prev_x, prev_y"]
     Q --> D["Compute distance to every\ntraining fingerprint"]
     D --> K["Select k nearest training points"]
     K --> A["Average their recorded x, y positions"]
@@ -117,9 +118,9 @@ than picked by guesswork:
 ```mermaid
 flowchart LR
     subgraph Inputs
-        W1[w1 RSSI]
-        W2[w2 RSSI]
-        W3[w3 RSSI]
+        W1[wap1 RSSI]
+        W2[wap2 RSSI]
+        W3[wap3 RSSI]
         DX[dx_est]
         DY[dy_est]
         PX[prev_x]
@@ -238,9 +239,9 @@ extend or stabilize the dataset were evaluated rather than assumed:
   across both rooms.
 - The ANN's small hidden-layer sizes are dictated by how little data
   there is, not chosen freely.
-- One AP's exact position in Room A (the "Android" hotspot) is shown on
-  the sketch per the original hand-drawn diagram, but its RSSI-distance
-  correlation was weak, so treat that specific placement as uncertain.
+- One AP's exact position in Room A (WAP2) is shown on the sketch per
+  the original hand-drawn diagram, but its RSSI-distance correlation was
+  weak, so treat that specific placement as uncertain.
 
 ## Repository structure
 
