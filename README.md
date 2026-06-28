@@ -1,167 +1,85 @@
 # Versatile Indoor Positioning System
 
-WiFi RSSI fingerprint-based indoor positioning, in two parts:
-
-1. **A KNN/ANN comparison on the public UJIIndoorLoc benchmark** — the
-   software-only scope this project was narrowed down to during the
-   original 2020-2021 final-year project.
-2. **WiFi + accelerometer sensor fusion on real, self-collected data** —
-   added later, actually building the fusion the original proposal called
-   for but never delivered, using real readings taken at home rather than
-   a public dataset.
+WiFi RSSI fingerprint-based indoor positioning, fusing in accelerometer
+data, built from real self-collected readings across two independent
+rooms — not a public benchmark dataset.
 
 ## Background
 
-The original proposal (three of us: Arthanayake, Bandara, Ihthizam) set
-out to fuse WiFi RSSI with accelerometer and gyroscope data, with an
-eventual goal of designing custom positioning hardware. That didn't
-happen as planned: studies went fully remote during COVID-19, and with
-two weeks left before evaluation, two of the three planned components
-(the NN implementation, and a measurement-capture app + Kalman filtering)
-hadn't been delivered by the teammates responsible for them. Rather than
-submit nothing, the scope was independently narrowed to replicating a
-WiFi-only fingerprinting pipeline on the public UJIIndoorLoc dataset —
-Part 1 below.
+The original 2020-2021 final-year project proposal (three of us:
+Arthanayake, Bandara, Ihthizam) set out to fuse WiFi RSSI with
+accelerometer and gyroscope data, with an eventual goal of designing
+custom positioning hardware. That didn't happen as planned: studies went
+fully remote during COVID-19, and with two weeks left before evaluation,
+two of the three planned components (the NN implementation, and a
+measurement-capture app + Kalman filtering) hadn't been delivered by the
+teammates responsible for them.
 
-The accelerometer fusion the original proposal envisioned was never
-actually built at the time. Years later, real self-collected WiFi +
-accelerometer data from that original effort was rediscovered and used to
-actually build it — Part 2 below.
+The data collection itself — the one part that *was* delivered — still
+went ahead, across two real rooms at home in Sri Lanka, using a home
+WiFi router and two phone hotspots as the three access points. But the
+NN model that was actually trained and submitted only used the WiFi
+columns, never the accelerometer data that had already been recorded
+alongside it — understandable, given it was adapted from an online
+template under serious time pressure, not designed from scratch. The
+fusion the original proposal asked for was never actually built.
 
----
+This repository builds it now, using that same real data.
 
-## Part 1: KNN and ANN on the public UJIIndoorLoc dataset
-
-A comparison of two machine-learning approaches to WiFi RSSI fingerprint
-positioning, evaluated on the public
-[UJIIndoorLoc](https://doi.org/10.1109/IPIN.2014.7275492) dataset
-(Torres-Sospedra et al., 2014).
-
-### How WiFi fingerprinting works
-
-A "radio map" is built offline by recording the RSSI seen from every
-nearby access point at many known reference points. A new device's RSSI
-vector is then matched against that map to estimate its location. Both
-methods here implement the "match algorithm" step differently — KNN via
-distance search, the ANN via a learned classifier — on top of the same
-underlying fingerprint data (520 WiFi access points, 3 buildings, 5
-floors each).
-
-### K-Nearest Neighbors (`knn/knn.py`)
-
-Two separate KNN models share the same preprocessed, normalized RSSI
-features:
-- **`KNeighborsClassifier`** predicts discrete `FLOOR` and `BUILDINGID`.
-- **`KNeighborsRegressor`** predicts continuous `LONGITUDE`/`LATITUDE`.
-
-Both use a `VarianceThreshold` filter to drop near-constant (uninformative)
-access-point columns, and `k=1` by default (chosen to avoid over-smoothing
-position estimates — see below for why higher `k` doesn't help here).
-
-**Results (k=1, verified by re-running the script):**
-
-| Metric | Value |
-|---|---|
-| Building accuracy | 99.79% |
-| Floor accuracy | 99.76% |
-| Mean positioning error | 1.28 m |
-| Error < 10 m probability | 97.30% |
-
-**Effect of k:** increasing `k` from 1 to 4 *reduces* accuracy (floor
-accuracy 99.76% → 99.53%, mean error 1.28 m → 1.94 m) and increases runtime
-(~48 s → ~60 s) — averaging over more neighbors smooths out exactly the
-fine-grained signal differences that distinguish nearby fingerprints, so for
-this dataset `k=1` is the better choice, not a sign of insufficient
-regularization.
-
-![KNN predicted vs actual positions](docs/knn_2d_scatter.png)
-![KNN predicted vs actual positions by floor](docs/knn_3d_scatter.png)
-
-### Artificial Neural Network (`ann/artificial_neural_network.ipynb`)
-
-A single-hidden-layer network (1600 neurons, ReLU, softmax output) frames
-positioning as a **single multi-class classification problem**: every
-unique `(longitude, latitude, floor, building)` combination in the dataset
-becomes its own class (1997 classes), and the network predicts which one a
-given RSSI fingerprint belongs to. Predictions are mapped back to
-coordinates via a lookup table built from the training data.
-
-**Results (held-out `validationData.csv` as test set):**
-
-| Metric | Value |
-|---|---|
-| Building accuracy | 100% |
-| Floor accuracy | 90.28% |
-| Mean positioning error | 8.67 m |
-
-### Why the two results aren't directly comparable
-
-The KNN evaluation uses a **random 80/20 split of the combined
-training+validation CSVs**, while the ANN evaluates against
-`validationData.csv` — UJIIndoorLoc's own, genuinely separate measurement
-session, collected at different times. A random split lets near-duplicate
-fingerprints from physically nearby points end up on both sides of the
-split — KNN (k=1) can then find a near-clone of a test point sitting in
-its own training set and just copy its label, which isn't really
-generalization, just leakage. This is the same caveat behind "uniform vs.
-random sampling" comparisons in WiFi fingerprinting research generally.
-KNN's headline numbers here are real, but the ANN's evaluation against a
-genuinely separate session is the fairer measure of true generalization.
-
----
-
-## Part 2: WiFi + accelerometer fusion on real, self-collected data
-
-This part actually builds the sensor fusion the original 2020-2021
-proposal called for, using real WiFi + accelerometer readings collected
-at home — not a public dataset — across two independent rooms.
-
-### Why this needed fixing in the first place
+## Why this needed fixing in the first place
 
 Before this work, the CV/portfolio description of this project already
-claimed the ANN "incorporat[es] accelerometer-derived motion features" —
-but the actual prior code didn't. A prior notebook
-(`code/New folder/fcode/neural network.ipynb`, not in this repo) trained
-on a dataset that already had accelerometer-derived columns (`ax`, `ay`)
-prepared — but the model only used `dataset.iloc[:,:3]`, the 3 WiFi
-columns, never the accelerometer ones. Its predictions were a giveaway:
-very different WiFi inputs produced nearly identical predicted positions
-— "mean collapse," the standard symptom of a model that isn't extracting
-a usable pattern from its inputs at all, here from a combination of the
-unused features, a tiny dataset (83 rows), and a single ~8-row test split.
-This makes sense given the circumstances it was built under: with two
-teammates' deliverables never arriving, the NN script was adapted from an
-online template two weeks before evaluation, not written from scratch —
-wiring in every prepared feature wasn't something there was time for.
+claimed the model "incorporat[es] accelerometer-derived motion features"
+— but the code didn't. A prior notebook trained on a dataset that already
+had accelerometer-derived columns prepared, but the model only used the
+3 WiFi columns. Its predictions were a giveaway: very different WiFi
+inputs produced nearly identical predicted positions — "mean collapse,"
+the standard symptom of a model that isn't extracting a usable pattern
+from its inputs at all.
 
-### Data: two independent rooms
+## Data: two real rooms, one set of three devices
 
-Two physically distinct self-collected environments exist across the
-original data, identified by their access point naming:
+All data is real WiFi RSSI + accelerometer readings taken at home, across
+two physically distinct rooms, both using the **same three physical
+access points** (one home router + two phone hotspots) — some sessions
+just labeled the columns generically (`AP1/AP2/AP3`) instead of by device
+name. That shared device naming across sessions initially looked like it
+meant "same room," which turned out to be wrong — working out the actual
+room boundaries required cross-checking the recorded position ranges
+against hand-drawn room diagrams found in old project photos, and
+verifying AP placement by correlating each one's signal strength against
+distance to its hypothesized corner (closer should mean a stronger,
+less-negative RSSI):
 
-- **Room A** (generic `AP1/AP2/AP3` labels, 25cm position grid)
-- **Room B** (named `Wi-Fi router` / `Wi-Fi Hotspot 1` / `Wi-Fi Hotspot 2`)
+| AP (hypothesized position) | Correlation with distance |
+|---|---|
+| Room A: Dialog router (top-right corner) | -0.62 |
+| Room A: Huawei/P9 hotspot (top-left corner) | -0.54 |
+| Room B: Wi-Fi router (right edge) | -0.62 to -0.64 (consistent across all 3 sessions) |
 
-These can't be merged into one fingerprint model — different physical
-APs means a different, room-specific signal-to-position mapping. Each
-room has exactly one data-collection session with real accelerometer
-readings (the rest of the original sessions recorded magnetic field +
-orientation instead, a different sensor combination):
+(One AP per room — Room A's "Android" hotspot — didn't correlate cleanly
+with either remaining corner; its exact placement is shown on the sketch
+below but treated as less certain.)
 
-- Room B: 3 sessions, 120 usable rows, consolidated by
-  `custom_dataset/consolidate_data.py`
-- Room A: 1 session, 64 usable rows, consolidated by
-  `custom_dataset/consolidate_data_room_a.py`
+Two real data-quality bugs were also found and fixed in the raw
+spreadsheets while consolidating this: positions with a missing
+separating comma (e.g. `"80120"` meant `"80,120"`, resolved by preferring
+the split whose result falls within the room's observed coordinate
+range), and a locale issue where a cell typed as `"200,25"` was saved as
+the float `200.25` (the comma's position survives as the decimal point).
 
-Both scripts read directly from the original raw `.xlsx` sessions (not
-included in this repo) and fix a real parsing bug found in the source
-data: some position cells are missing their separating comma (e.g.
-`"80120"` meant to be `"80,120"`), ambiguous because a greedy split can
-misread it (`"99305"` greedily reads as `993,05` instead of the correct
-`99,305`) — resolved by preferring the split whose result falls within
-the room's actual observed coordinate range.
+**Room A** — 733×370cm, one session with real accelerometer data (82
+usable rows after dropping the first reading, needed as the dead-reckoning
+anchor):
 
-### Feature design: relative displacement, not absolute position
+![Room A sketch](docs/room_a_sketch.png)
+
+**Room B** — 456×382cm, six sessions sharing the same 3 APs (352 total
+readings; 102 of them, across 3 sessions, have real accelerometer data):
+
+![Room B sketch](docs/room_b_sketch.png)
+
+## Feature design: relative displacement, not absolute position
 
 An accelerometer can't give you a fingerprint the way WiFi RSSI does — a
 WiFi access point is a fixed external reference point, so signal strength
@@ -172,77 +90,112 @@ gravity) could occur at any position in the room.
 
 So accelerometer data can only ever describe **relative** motion, never
 an absolute fix — and turning "how far did I move" into a coordinate
-requires anchoring it to a known starting point. That's the role of two
-features computed during consolidation:
+requires anchoring it to a known starting point:
 
 - `dx_est, dy_est` — `0.5 * a * dt²`, a basic constant-acceleration
   kinematic estimate of displacement since the previous reading in that
-  session. Documented explicitly as a rough approximation (these are
-  sparse, single-snapshot readings, not a continuous high-rate stream),
-  not precision dead reckoning.
+  session. A rough approximation, not precision dead reckoning (these are
+  sparse, single-snapshot readings, not a continuous high-rate stream).
 - `prev_x, prev_y` — the previous reading's true position, the anchor
   point that displacement estimate is relative to. This mirrors the
   original proposal's own architecture diagram, which explicitly fed
   "previous position" back into the network alongside WiFi and motion
   sensor inputs.
 
-Final feature set, identical for both rooms and both models:
-`w1, w2, w3` (WiFi RSSI) + `dx_est, dy_est` (accelerometer-derived
-relative motion) + `prev_x, prev_y` (previous position) → predict `x, y`.
+Final fusion feature set: `w1, w2, w3` (WiFi RSSI) + `dx_est, dy_est`
+(accelerometer-derived relative motion) + `prev_x, prev_y` (previous
+position) → predict `x, y`.
 
-### Models: KNN and ANN, sized for very little data
+## Models
 
-Both models are evaluated with **5-fold cross-validation** rather than a
-single small train/test split (the prior attempt's ~8-row holdout was too
-small to mean anything), comparing **RSSI-only** (`w1,w2,w3`) against the
-**fusion** feature set above — directly testing the original proposal's
-own question: does fusing in accelerometer data actually help?
+Both KNN and an ANN are evaluated with **5-fold cross-validation** rather
+than a single small train/test split (the prior attempt's ~8-row holdout
+was too small to mean anything), comparing **RSSI-only** against the
+**fusion** feature set above.
+
+```mermaid
+flowchart TD
+    Q["Query fingerprint\nw1, w2, w3, dx_est, dy_est, prev_x, prev_y"]
+    Q --> D["Compute distance to every\ntraining fingerprint"]
+    D --> K["Select k nearest training points"]
+    K --> A["Average their recorded x, y positions"]
+    A --> P["Predicted position x, y"]
+```
 
 The ANN's hidden-layer size isn't guessed — it's calculated from a
-standard rule of thumb for small datasets:
+standard rule of thumb for small datasets, `N_h = N_s / (alpha * (N_i + N_o))`,
+where `N_s` is the *training fold* size (not the full dataset), and a
+small range of `alpha` (4, 6, 8) is tried under cross-validation rather
+than picked by guesswork:
 
+```mermaid
+flowchart LR
+    subgraph Inputs
+        W1[w1 RSSI]
+        W2[w2 RSSI]
+        W3[w3 RSSI]
+        DX[dx_est]
+        DY[dy_est]
+        PX[prev_x]
+        PY[prev_y]
+    end
+    subgraph Hidden["Hidden layer, ReLU"]
+        H["N units"]
+    end
+    subgraph Outputs
+        OX[x]
+        OY[y]
+    end
+    W1 --> H
+    W2 --> H
+    W3 --> H
+    DX --> H
+    DY --> H
+    PX --> H
+    PY --> H
+    H --> OX
+    H --> OY
 ```
-N_h = N_s / (alpha * (N_i + N_o))
-```
 
-where `N_s` is the *training fold* size (not the full dataset — using the
-full size would bias the formula toward an oversized network relative to
-what it actually trains on), `N_i`/`N_o` are the input/output counts, and
-`alpha` (2-10) trades off capacity against overfitting risk. A small
-range of `alpha` (4, 6, 8) is tried under cross-validation and the best
-is kept, rather than picking one value by guesswork. At Room A's data
-scale, every `alpha` in that range rounds to a single hidden neuron for
-the fusion model — there's no meaningful architecture to sweep there.
+## Results
 
-### Results
+**Room B, full RSSI-only baseline** (352 rows — all 6 sessions; an
+RSSI-only model doesn't need accelerometer data, so it can use every
+session, not just the 3 with real accelerometer readings):
 
-**Room B** (120 rows):
+| Model | Best config | Mean error (cm) | Std (cm) |
+|---|---|---|---|
+| KNN | k=5 | **72.77** | 5.92 |
+| ANN | 14 hidden units | 82.29 | 2.80 |
 
-| Model | Features | Best config | Mean error (cm) | Std (cm) |
-|---|---|---|---|---|
-| KNN | RSSI-only | k=5 | 147.13 | 11.13 |
-| ANN | RSSI-only | 5 hidden units | 145.01 | 6.58 |
-| KNN | fusion | k=5 | **96.93** | 7.76 |
-| ANN | fusion | 3 hidden units | 120.94 | 17.06 |
+**Room B, controlled comparison** (102-row accelerometer subset, same
+rows for both feature sets):
 
-**Room A** (64 rows):
+| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) |
+|---|---|---|---|---|---|
+| KNN | RSSI-only | none | k=5 | 97.69 | 16.47 |
+| KNN | fusion | none | k=5 | **87.06** | 17.12 |
+| ANN | RSSI-only | none | 2 units | 106.91 | 20.38 |
+| ANN | fusion | none | 2 units | 112.86 | 25.93 |
 
-| Model | Features | Best config | Mean error (cm) | Std (cm) |
-|---|---|---|---|---|
-| KNN | RSSI-only | k=5 | 87.37 | 8.65 |
-| ANN | RSSI-only | 3 hidden units | 83.08 | 7.25 |
-| KNN | fusion | k=3 | **59.68** | 12.63 |
-| ANN | fusion | 1 hidden unit | 81.71 | 11.51 |
+**Room A** (82 rows, a different, larger room):
 
-The same pattern replicates in both, independent rooms: **fusion clearly
-helps**, by almost the same margin for KNN (Room B: -34%, Room A: -32%
-relative to RSSI-only), and **KNN consistently outperforms the ANN** at
-this data scale. That's not the result you might expect going in, but it
-makes sense given how little data there is to train a network from
-scratch — with only ~50-100 rows per training fold, KNN's simple
-distance-lookup generalizes more reliably than a trained model.
+| Model | Features | Augmentation | Best config | Mean error (cm) | Std (cm) |
+|---|---|---|---|---|---|
+| KNN | RSSI-only | none | k=5 | 145.88 | 4.92 |
+| KNN | fusion | none | k=5 | **80.10** | 12.89 |
+| ANN | RSSI-only | none | 3 units | 159.34 | 8.79 |
+| ANN | fusion | none | 2 units | 128.83 | 16.85 |
 
-### Growing the dataset
+Fusion clearly helps in both rooms (Room B: -10% for KNN on the matched
+102-row subset; Room A: -45% for KNN), confirming the original proposal's
+central hypothesis. One honest, non-obvious result worth stating plainly:
+**Room B's full 352-row RSSI-only baseline (72.77cm) actually beats every
+fusion result on the smaller 102-row subset (87.06cm).** With this little
+data, having *more* same-type data outperformed adding a second sensor
+modality on less data — a genuinely useful, if humbling, finding.
+
+## Growing the dataset
 
 Real measurements can't be re-collected (this data was taken at home in
 Sri Lanka, not somewhere currently accessible), so several ways to
@@ -251,22 +204,25 @@ extend or stabilize the dataset were evaluated rather than assumed:
 - **Noise injection (used)**: small Gaussian jitter added to RSSI
   (std=2 dBm, matching natural WiFi signal fluctuation at a fixed spot)
   and to the accelerometer-derived displacement features (std=0.2cm,
-  propagated from ~0.05 m/s² of realistic accelerometer noise through
-  the same `0.5*a*dt²` formula), applied only to each fold's *training*
-  data, never the test fold. Result: **helped the ANN, didn't help
-  KNN** — consistent with the instance-based-vs-model-based distinction
-  above. KNN looks up individual nearest neighbors, so noisy synthetic
-  copies directly compete as (slightly wrong) candidate answers; the ANN
-  trains on the *aggregate* gradient signal across many examples, where
-  random noise on different copies tends to cancel out and helps it find
-  a more robust pattern instead of overfitting to single examples.
+  propagated from ~0.05 m/s² of realistic accelerometer noise), applied
+  only to each fold's *training* data, never the test fold.
 
   | Room | Model | Features | No augmentation | With augmentation (4x) |
   |---|---|---|---|---|
-  | B | KNN | fusion | 96.93 cm | 97.40 cm |
-  | B | ANN | fusion | 120.94 cm | **111.73 cm** |
-  | A | KNN | fusion | 59.68 cm | 58.63 cm |
-  | A | ANN | fusion | 81.71 cm | **72.79 cm** |
+  | B | KNN | fusion | 87.06 cm | 93.10 cm |
+  | B | ANN | fusion | 112.86 cm | **102.40 cm** |
+  | A | KNN | fusion | 80.10 cm | 79.76 cm |
+  | A | ANN | fusion | 128.83 cm | **84.07 cm** |
+
+  Consistent pattern in both rooms: augmentation **helps the ANN, not
+  KNN** (in Room A's case, dramatically — 128.83→84.07cm, nearly matching
+  KNN). KNN has no training phase that compresses anything — every
+  individual training point, including every noisy synthetic copy, sits
+  directly in the pool of candidates it searches at prediction time, so
+  noisy copies directly compete as (slightly wrong) candidate answers.
+  The ANN trains on the *aggregate* gradient signal across many examples,
+  where random noise on different copies tends to cancel out and helps it
+  find a more robust pattern instead of overfitting to single examples.
 
 - **Path-loss modeling (tried, not used)**: fitting a log-distance path
   loss model (`RSSI = A - 10*n*log10(d)`) to estimate each AP's effective
@@ -277,51 +233,43 @@ extend or stabilize the dataset were evaluated rather than assumed:
   behave: walls, furniture, and multipath reflections mean two points at
   the same distance from an AP can have very different signal strength.
   Using it would have injected more error than it removed, so it wasn't
-  used. (Ray tracing, which does model reflections off real geometry,
-  was considered too — but needs a 3D floor plan and wall-material data
-  this project doesn't have.)
+  used. (Ray tracing, which does model reflections off real geometry, was
+  considered too — but needs a 3D floor plan and wall-material data this
+  project doesn't have.)
 - **Considered and rejected**: GAN/VAE-style synthetic data generation
   (needs far more than ~100 rows to train reliably) and interpolating
   RSSI values between known positions (assumes smooth signal propagation
   between points, which indoor multipath makes unrealistic).
 
-### Limitations
+## Limitations
 
-- Two physically separate single-room datasets (64 and 120 rows) — a
-  genuine proof of concept, not a generalizable result.
-- Each room has exactly one accelerometer-covered session; the original
-  data also includes magnetic-field + orientation sessions in Room A
-  that weren't used here, to keep the methodology identical across both
-  rooms.
+- Two physically separate single-room datasets (82 and up to 352 rows
+  depending on feature set) — a genuine proof of concept, not a
+  generalizable result.
+- Each room has accelerometer data from a subset of its sessions only;
+  Room B's other sessions recorded magnetic field + orientation instead,
+  which weren't used here, to keep the fusion methodology identical
+  across both rooms.
 - The ANN's small hidden-layer sizes are dictated by how little data
-  there is, not chosen freely — Room A's fusion model in particular had
-  no real architecture to search over.
+  there is, not chosen freely.
+- One AP's exact position in Room A (the "Android" hotspot) is shown on
+  the sketch per the original hand-drawn diagram, but its RSSI-distance
+  correlation was weak, so treat that specific placement as uncertain.
 
 ## Repository structure
 
 ```
-knn/                          KNN comparison on UJIIndoorLoc (Part 1)
-ann/                          ANN comparison on UJIIndoorLoc (Part 1)
 custom_dataset/
-  consolidate_data.py         builds room_b_consolidated.csv from raw sessions
-  consolidate_data_room_a.py  builds room_a_consolidated.csv from raw sessions
+  consolidate_data.py         builds Room B's two CSVs from the raw sessions
+  consolidate_data_room_a.py  builds Room A's CSV from its raw session
   fusion_model.py             KNN/ANN cross-validation + augmentation, Room B
   fusion_model_room_a.py      same, Room A
   data/
-    room_b_consolidated.csv
-    room_a_consolidated.csv
-docs/                         result plots used in this README
+    room_b_full_rssi.csv      352 rows, RSSI + position only
+    room_b_fusion.csv         102 rows, RSSI + accelerometer features + position
+    room_a_fusion.csv         82 rows, RSSI + accelerometer features + position
+docs/                         sketches and diagrams used in this README
 ```
 
 Raw `.xlsx` source files are not committed — only the consolidated CSVs
 and the scripts that produce them.
-
-## Dataset
-
-[UJIIndoorLoc](https://doi.org/10.1109/IPIN.2014.7275492) — Torres-Sospedra,
-J., Montoliu, R., Martínez-Usó, A., Avariento, J.P., Arnau, T.J.,
-Benedito-Bordonau, M., Huerta, J. (2014). *UJIIndoorLoc: A new
-multi-building and multi-floor database for WLAN fingerprint-based indoor
-localization problems.* IPIN 2014. Not included in this repo — download it
-from the UCI Machine Learning Repository and place `trainingData.csv` /
-`validationData.csv` alongside the scripts to run them.

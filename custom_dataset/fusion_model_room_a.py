@@ -1,22 +1,21 @@
 """
 Same RSSI-only vs. fusion comparison as fusion_model.py, run on Room A
-(a different physical room, 64 rows) instead of Room B -- testing
+(a different, larger physical room, 82 rows) instead of Room B -- testing
 whether the "sensor fusion helps" finding replicates in a second,
-independent room, and whether the same noise-injection augmentation
-that helped Room B's ANN does the same here.
+independent room, and whether noise-injection augmentation helps here too.
 
-Room A's hidden-layer candidates are smaller, following the same
-N_h = N_s / (alpha * (N_i + N_o)) rule with N_s=51 (this room's smaller
-training-fold size): RSSI-only -> {1,2,3}, fusion -> {1} (alpha=4,6,8 all
-round to 1 here, so there's nothing to sweep for fusion).
+Room A's hidden-layer candidates, via N_h = N_s/(alpha*(N_i+N_o)) with
+N_s=66 (this room's training-fold size under 5-fold CV on 82 rows):
+RSSI-only -> {2,3} (alpha=8->1.65->2, 6->2.2->2, 4->3.3->3), fusion -> {1,2}
+(alpha=8->0.92->1, 6->1.22->1, 4->1.83->2).
 """
 import pandas as pd
 from fusion_model import cross_validate_knn, cross_validate_ann, RSSI_FEATURES, FUSION_FEATURES
 
-DATA_PATH = "custom_dataset/data/room_a_consolidated.csv"
+DATA_PATH = "custom_dataset/data/room_a_fusion.csv"
 ANN_CANDIDATES = {
-    "RSSI-only": [1, 2, 3],
-    "fusion": [1],
+    "RSSI-only": [2, 3],
+    "fusion": [1, 2],
 }
 
 
@@ -25,7 +24,7 @@ def main():
     y = df[["x", "y"]].values
 
     results = []
-    for augment_label, n_augment in [("with augmentation (4x)", 3)]:
+    for augment_label, n_augment in [("no augmentation", 0), ("with augmentation (4x)", 3)]:
         for feature_name, features in [("RSSI-only", RSSI_FEATURES), ("fusion", FUSION_FEATURES)]:
             X = df[features].values
 

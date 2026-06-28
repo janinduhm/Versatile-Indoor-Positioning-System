@@ -1,46 +1,34 @@
 """
-Consolidates Room A's data into a clean CSV, using the same methodology
-as Room B (consolidate_data.py): RSSI + accelerometer-derived relative
-displacement + previous-position feedback.
+Consolidates Room A's data into a clean CSV: RSSI + accelerometer-derived
+relative displacement + previous-position feedback, same methodology as
+Room B's fusion dataset (consolidate_data.py).
 
-Room A is a different physical room from Room B (generic AP1/AP2/AP3
-labels, on a 25cm position grid) with 4 self-collected sessions, but only
-ONE of them includes real accelerometer readings -- the other three have
-magnetic field + orientation instead. To keep the methodology identical
-to Room B (and avoid mixing in a different sensor type), this script uses
-only that one accelerometer-covered session:
+Room A is a different, larger physical room from Room B (~733x370cm, see
+docs/room_a_sketch.png), with a single self-collected session that has
+real accelerometer readings:
 
-  FYP/New folder/code/New folder/fcode/final/iz- data/home data set.xlsx
-  -> Sheet1 (72 readings)
+  FYP/code/New folder/fcode/new data set.xlsx -> Sheet1 (2) (83 readings)
 
-Same column layout as Room B's sessions: Reading No., position, AP1/AP2/AP3
-RSSI, accelerometer x/y/z, then GRV quaternion + magnetic field columns
-(skipped here), then elapsed time in the last column.
+Access points: a home router ("Wi-Fi router (Dialog)") and two phone
+hotspots ("Wi-Fi Hotspot 1", "Wi-Fi Hotspot 2 (P9)") -- a different
+router/hotspot setup from Room B's (confirmed by the router being a
+different ISP brand: Dialog here vs. SLT in Room B).
 """
 import pandas as pd
-from consolidate_data import parse_position, add_dead_reckoning_features
+from consolidate_data import parse_position, add_dead_reckoning_features, _valid_rows
 
-PATH = (r"D:\Bachelors\Academic\semester 8\FYP\New folder\code\New folder"
-        r"\fcode\final\iz- data\home data set.xlsx")
-SHEET = "Sheet1"
+PATH = r"D:\Bachelors\Academic\semester 8\FYP\FYP\code\New folder\fcode\new data set.xlsx"
+SHEET = "Sheet1 (2)"
 
 
 def load_session():
     df = pd.read_excel(PATH, sheet_name=SHEET, header=1)
     cols = list(df.columns)
-
-    reading_no_col = cols[0]
-    pos_col = cols[1]
-    w1_col, w2_col, w3_col = cols[2], cols[3], cols[4]
-    ax_col, ay_col = cols[5], cols[6]
-    time_col = cols[15]
+    pos_col, w1_col, w2_col, w3_col = cols[1], cols[2], cols[3], cols[4]
+    ax_col, ay_col, time_col = cols[5], cols[6], cols[8]
 
     rows = []
-    for _, r in df.iterrows():
-        if pd.isna(r[reading_no_col]) or not str(r[reading_no_col]).replace(".", "", 1).isdigit():
-            continue
-        if pd.isna(r[pos_col]):
-            continue
+    for r in _valid_rows(df):
         x, y = parse_position(r[pos_col])
         dt = float(r[time_col]) if not pd.isna(r[time_col]) else 2.7
         rows.append({
@@ -59,7 +47,7 @@ def main():
     combined = add_dead_reckoning_features(df)
     print(f"Usable rows after dropping the first reading: {len(combined)}")
 
-    out_path = "custom_dataset/data/room_a_consolidated.csv"
+    out_path = "custom_dataset/data/room_a_fusion.csv"
     combined.to_csv(out_path, index=False)
     print(f"Wrote {out_path}")
 
