@@ -6,14 +6,13 @@ rooms — not a public benchmark dataset.
 
 ## Background
 
-The original 2020-2021 final-year project proposal (three of us:
-Arthanayake, Bandara, Ihthizam) set out to fuse WiFi RSSI with
-accelerometer and gyroscope data, with an eventual goal of designing
-custom positioning hardware. That didn't happen as planned: studies went
-fully remote during COVID-19, and with two weeks left before evaluation,
-two of the three planned components (the NN implementation, and a
-measurement-capture app + Kalman filtering) hadn't been delivered by the
-teammates responsible for them.
+The original 2020-2021 final-year project proposal set out to fuse WiFi
+RSSI with accelerometer and gyroscope data, with an eventual goal of
+designing custom positioning hardware. That didn't happen as planned:
+studies went fully remote during COVID-19, and with two weeks left before
+evaluation, two of the three planned components (the NN implementation,
+and a measurement-capture app + Kalman filtering) hadn't been delivered
+by the teammates responsible for them.
 
 The data collection itself — the one part that *was* delivered — still
 went ahead, across two real rooms at home in Sri Lanka, using a home
@@ -23,19 +22,6 @@ columns, never the accelerometer data that had already been recorded
 alongside it — understandable, given it was adapted from an online
 template under serious time pressure, not designed from scratch. The
 fusion the original proposal asked for was never actually built.
-
-This repository builds it now, using that same real data.
-
-## Why this needed fixing in the first place
-
-Before this work, the CV/portfolio description of this project already
-claimed the model "incorporat[es] accelerometer-derived motion features"
-— but the code didn't. A prior notebook trained on a dataset that already
-had accelerometer-derived columns prepared, but the model only used the
-3 WiFi columns. Its predictions were a giveaway: very different WiFi
-inputs produced nearly identical predicted positions — "mean collapse,"
-the standard symptom of a model that isn't extracting a usable pattern
-from its inputs at all.
 
 ## Data: two real rooms, one set of three devices
 
