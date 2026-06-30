@@ -144,6 +144,31 @@ flowchart LR
     H --> OY
 ```
 
+### Preprocessing and training details
+
+Both models apply the same per-fold pipeline so that no test-fold
+information leaks into training:
+
+- **Feature scaling**: `StandardScaler` (zero mean, unit variance) is
+  fitted on the training fold only, then applied to the test fold.
+  This step is essential for KNN, whose Euclidean distance metric is
+  scale-sensitive — without it, `prev_x`/`prev_y` (range 0–700 cm)
+  would completely dominate `dx_est`/`dy_est` (range ±few cm).
+- **Target scaling (ANN only)**: the output coordinates `(x, y)` are
+  also standardised before training and inverse-transformed back to
+  centimetres after prediction. KNN predicts by averaging raw
+  training-fold coordinates directly, so no target scaling is needed.
+- **ANN training loss**: MSE on the standardised `(x, y)` outputs,
+  with a single ReLU hidden layer and Adam optimiser. The number
+  reported in the tables is **mean Euclidean distance**,
+  `mean(√(Δx² + Δy²))` in centimetres, computed after
+  inverse-transforming predictions — not the raw training loss.
+- **KNN k sweep**: `k ∈ {1, 3, 5}`; best k selected by lowest mean
+  CV error per feature set.
+- **ANN hidden-layer sweep**: `alpha ∈ {4, 6, 8}` in the
+  `N_h = N_s / (alpha × (N_i + N_o))` formula above; best alpha
+  selected the same way.
+
 ## Results
 
 "Accuracy" below means **% of predictions within 100cm of the true
